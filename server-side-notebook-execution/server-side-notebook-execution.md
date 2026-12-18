@@ -64,7 +64,7 @@ POST /api/kernels/{kernel_id}/execute
 }
 ```
 
-- `document_id` identifies the notebook document.
+- `document_id` identifies the document to run cells in. Notebooks are the supported document type in this JEP. The server resolves `kernel_id` from the URL and verifies that the document is attached to that kernel.
 - `cells` lists the cells in the order they should be enqueued. Each entry identifies a code cell and includes its required `source_hash`. Cells that do not exist, or that are not code cells, make the request invalid. Compute the hash using MurmurHash2 with seed 0 over the UTF-8 encoding of the cell source and send it as a decimal string. The example uses illustrative hashes.
 - `request_id` is required. It is an opaque identifier, such as a UUID, that is unique within the document. The server uses it to link requests and for logging and tracing.
 - `previous_request_id` is optional. It names an earlier request that this request must be enqueued after. See [Request ordering](#request-ordering).
@@ -91,7 +91,9 @@ HTTP requests can arrive at the server in a different order than the client sent
 | Status | Meaning | Response body |
 | --- | --- | --- |
 | `200` | Request accepted and cells enqueued | |
-| `400` | Invalid request, including a missing or duplicate `request_id`, or an unknown or non-code cell | |
+| `400` | Invalid request, including a missing or duplicate `request_id`, an unknown document, or an unknown or non-code cell | |
+| `404` | The kernel in the URL does not exist | |
+| `409` | The document is attached to a different kernel | `{"error":"kernel_mismatch"}` |
 | `409` | A cell's source hash differs | `{"error":"source_mismatch","cell_id":"…"}` |
 | `409` | The request named by `previous_request_id` was rejected, or the kernel disconnected while waiting | `{"error":"previous_request_unavailable","reason":"rejected"}` |
 | `409` | The request named by `previous_request_id` did not arrive before the ordering timeout | `{"error":"previous_request_unavailable","reason":"timeout"}` |
@@ -122,10 +124,18 @@ Keeping execution orchestration entirely in the frontend preserves the existing 
 
 ## Future possibilities
 
+The HTTP endpoint could eventually become the sole API for notebook execution. Before retiring WebSocket-based notebook execution, the server-side API would need to support workflows that rely on it today, including interactive stdin and updates to existing outputs. Servers and frontends would need to adopt the API, and clients would need a deprecation period to migrate.
+
+Removing the kernel WebSocket endpoint entirely would also require a migration path for its other uses, including non-notebook clients and Jupyter widgets. Widgets use Comm messages over the kernel WebSocket to exchange state updates and interaction events between the frontend and the kernel. A replacement transport would need to preserve that bidirectional communication for as long as widgets remain active. One possible approach is to use conflict-free replicated data types (CRDTs) to synchronize widget state between the kernel and frontends, as demonstrated by [ypywidgets](https://github.com/QuantStack/ypywidgets).
+
 ### Clients without document synchronization
 
 Scripts and other simple clients may not be able to take part in document synchronization, so they have no direct way to read cell results. A future extension could publish execution state changes as events, for example through `jupyter-events`, keyed by `request_id`. Pre- and post-execution events could support notifications as well. This JEP leaves that out of scope.
 
-The HTTP endpoint could eventually become the sole API for notebook execution. Before retiring WebSocket-based notebook execution, the server-side API would need to support workflows that rely on it today, including interactive stdin and updates to existing outputs. Servers and frontends would need to adopt the API, and clients would need a deprecation period to migrate.
+### Other document types
 
-Removing the kernel WebSocket endpoint entirely would also require a migration path for its other uses, including non-notebook clients and Jupyter widgets. Widgets use Comm messages over the kernel WebSocket to exchange state updates and interaction events between the frontend and the kernel. A replacement transport would need to preserve that bidirectional communication for as long as widgets remain active. One possible approach is to use conflict-free replicated data types (CRDTs) to synchronize widget state between the kernel and frontends, as demonstrated by [ypywidgets](https://github.com/QuantStack/ypywidgets).
+`document_id` is not specific to notebooks. Consoles could be supported later, which would let users expect the same behavior in every place they run cells. The same applies to executing Markdown cells, for example in the style of `jupyterlab-myst`.
+
+### Cancelling queued cells
+
+JupyterLab can only interrupt a kernel, which cancels the running cell and every cell queued behind it. A separate endpoint could cancel the queued cells of a single request.
