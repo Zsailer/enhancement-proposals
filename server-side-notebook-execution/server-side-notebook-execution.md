@@ -60,13 +60,18 @@ POST /api/kernels/{kernel_id}/execute
     }
   ],
   "request_id": "6f1c0a52-3d1e-4b7a-9a0e-2f4c8e1b7d10",
-  "previous_request_id": "0b9d7c34-81a2-4f56-b3c9-5e6a1d2f8c47"
+  "previous_request_id": "0b9d7c34-81a2-4f56-b3c9-5e6a1d2f8c47",
+  "options": {
+    "stop_on_error": true,
+    "record_timing": false
+  }
 }
 ```
 
 - `document_id` identifies the document to run cells in. Notebooks are the supported document type in this JEP. The server resolves `kernel_id` from the URL and verifies that the document is attached to that kernel.
 - `cells` lists the cells in the order they should be enqueued. Each entry identifies a code cell and includes its required `source_hash`. Cells that do not exist, or that are not code cells, make the request invalid. Compute the hash using MurmurHash2 with seed 0 over the UTF-8 encoding of the cell source and send it as a decimal string. The example uses illustrative hashes.
 - `request_id` is required. It is an opaque identifier, such as a UUID, that is unique within the document. The server uses it to link requests and for logging and tracing.
+- `options` is optional. It carries per-request execution settings. The keys shown here are examples and not a final set. The `jupyter/schema` repository will hold the full definition. `stop_on_error` defaults to `true`.
 - `previous_request_id` is optional. It names an earlier request that this request must be enqueued after. See [Request ordering](#request-ordering).
 
 ### Validation and enqueueing
@@ -76,6 +81,15 @@ POST /api/kernels/{kernel_id}/execute
 3. If validation fails, reject the whole batch without enqueueing any cells.
 4. Enqueue all cells as a single batch, preserving their order, and return `200` once they are enqueued.
 5. Execute the cells through the associated kernel and write their outputs, execution counts, and execution states to the shared notebook. Clients receive those changes through document synchronization.
+
+### Execution semantics
+
+- Requests are fire-and-forget. The response reports only whether the batch was accepted.
+- Each cell has an execution state of `idle`, `running`, or `queued`. When a batch is enqueued, the server sets its cells to `queued` and clears their previous outputs. A cell becomes `running` when the kernel starts executing it and returns to `idle` when it finishes.
+- The server records the cell source that passed hash validation when it enqueues the cell, and the kernel executes that source. If the cell is edited while it waits, the edit is not rejected and does not change what runs.
+- Cells in a notebook execute one at a time, in the order they were enqueued, across all clients. A later batch waits for earlier cells to finish.
+- If a cell raises an error and `stop_on_error` is `true`, the remaining cells in the same request are not executed. The server returns them to `idle` and clears their outputs and execution counts, as JupyterLab does. Cells from other requests are not affected. The error appears as an output of the failing cell. If `stop_on_error` is `false`, the remaining cells run.
+- Outputs are written to the document as the kernel produces them, and the execution count and `idle` state are written together when a cell finishes.
 
 ### Request ordering
 
