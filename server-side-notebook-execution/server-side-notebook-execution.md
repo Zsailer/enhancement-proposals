@@ -36,7 +36,7 @@ Jupyverse, jupyter-server-documents, and jupyter-server-nbmodel have each explor
 
 When a user runs one or more cells, the frontend sends the ID and source hash of each cell to the server in a single request. The hashes represent the cell source the user saw when they requested execution. If another collaborator's edit has already reached the server and changed any requested cell, the server rejects the entire request. The frontend can synchronize the document and let the user decide whether to run the updated cells.
 
-An HTTP `200` means the batch has been queued. As the kernel executes the cells, the server writes outputs, execution counts, and execution states to the shared document. The initiating frontend and other collaborators receive these updates through document synchronization. A frontend can also request ordering across its own batches so rapid requests enter the queue in the intended order even if they arrive at the server out of order.
+An HTTP `200` means the batch has been queued. As the kernel executes the cells, the server writes outputs, execution counts, and execution states to the shared document. The initiating frontend and other collaborators receive these updates through document synchronization. The response never contains outputs. A client that wants results, whether it was connected the whole time or joins an hour later, gets them by synchronizing the document. A frontend can also request ordering across its own batches so rapid requests enter the queue in the intended order even if they arrive at the server out of order.
 
 ## Reference-level explanation
 
@@ -123,6 +123,10 @@ Keeping execution orchestration entirely in the frontend preserves the existing 
 - How should the server apply updates to existing outputs in the shared notebook, such as `update_display_data` messages targeting a `display_id`?
 
 ## Future possibilities
+
+### Clients without document synchronization
+
+Scripts and other simple clients may not be able to take part in document synchronization, so they have no direct way to read cell results. A future extension could publish execution state changes as events, for example through `jupyter-events`, keyed by `request_id`. Pre- and post-execution events could support notifications as well. This JEP leaves that out of scope.
 
 The HTTP endpoint could eventually become the sole API for notebook execution. Before retiring WebSocket-based notebook execution, the server-side API would need to support workflows that rely on it today, including interactive stdin and updates to existing outputs. Servers and frontends would need to adopt the API, and clients would need a deprecation period to migrate.
 
