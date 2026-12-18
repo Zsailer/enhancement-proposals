@@ -36,7 +36,7 @@ Jupyverse, jupyter-server-documents, and jupyter-server-nbmodel have each explor
 
 When a user runs one or more cells, the frontend sends the ID and source hash of each cell to the server in a single request. The hashes represent the cell source the user saw when they requested execution. If another collaborator's edit has already reached the server and changed any requested cell, the server rejects the entire request. The frontend can synchronize the document and let the user decide whether to run the updated cells.
 
-An HTTP `200` means the batch has been queued. As the kernel executes the cells, the server writes outputs, execution counts, and execution states to the shared document. The initiating frontend and other collaborators receive these updates through document synchronization. The response never contains outputs. A client that wants results, whether it was connected the whole time or joins an hour later, gets them by synchronizing the document. A frontend can also request ordering across its own batches so rapid requests enter the queue in the intended order even if they arrive at the server out of order.
+An HTTP `200` means the batch has been queued. As the kernel executes the cells, the server writes outputs, execution counts, and execution states to the shared document. The initiating frontend and other collaborators receive these updates through document synchronization. The response never contains outputs. A client that wants results, whether it was connected the whole time or joins an hour later, gets them by synchronizing the document. A frontend can also link a request to the one before it, so rapid requests enter the queue in the intended order even if they arrive at the server out of order.
 
 ## Reference-level explanation
 
@@ -59,44 +59,42 @@ POST /api/kernels/{kernel_id}/execute
       "source_hash": "987654321"
     }
   ],
-  "client_id": "12345",
-  "sequence": 0,
-  "request_id": "uuid"
+  "request_id": "6f1c0a52-3d1e-4b7a-9a0e-2f4c8e1b7d10",
+  "previous_request_id": "0b9d7c34-81a2-4f56-b3c9-5e6a1d2f8c47"
 }
 ```
 
 - `document_id` identifies the notebook document.
 - `cells` lists the cells in the order they should be enqueued. Each entry identifies a code cell and includes its required `source_hash`. Cells that do not exist, or that are not code cells, make the request invalid. Compute the hash using MurmurHash2 with seed 0 over the UTF-8 encoding of the cell source and send it as a decimal string. The example uses illustrative hashes.
-- `sequence` is optional. It is a non-negative integer that starts at `0` and increases by one for each sequenced request. When present, it requires `client_id`. Each sequence is scoped to the document, kernel, and client.
-- `request_id` is an optional opaque identifier for logging and tracing.
+- `request_id` is required. It is an opaque identifier, such as a UUID, that is unique within the document. The server uses it to link requests and for logging and tracing.
+- `previous_request_id` is optional. It names an earlier request that this request must be enqueued after. See [Request ordering](#request-ordering).
 
 ### Validation and enqueueing
 
-1. Resolve the notebook document. If the request is sequenced and earlier requests have yet to arrive, wait for its turn.
+1. Resolve the notebook document. If the request names a `previous_request_id` that has not been enqueued yet, wait for it.
 2. Resolve the requested cells and validate every source hash against the server's document state.
-3. If validation fails, reject the whole batch without enqueueing any cells. A sequenced request that reaches its turn consumes its sequence slot even if validation fails.
+3. If validation fails, reject the whole batch without enqueueing any cells.
 4. Enqueue all cells as a single batch, preserving their order, and return `200` once they are enqueued.
 5. Execute the cells through the associated kernel and write their outputs, execution counts, and execution states to the shared notebook. Clients receive those changes through document synchronization.
 
-Sequence ordering governs enqueueing. For example, if request `1` arrives before request `0`, it waits until request `0` has had its turn. The server can accept request `1` while cells from request `0` are still executing.
+### Request ordering
 
-### Sequence reset and timeout
+HTTP requests can arrive at the server in a different order than the client sent them. A client that depends on order, such as one sending "Run All" in several batches, sets `previous_request_id` to the `request_id` of the request that must come first.
 
-- If a nonzero sequence is below the next expected value, the server rejects it with `400`.
-- If sequence `0` arrives after the counter has advanced, the server starts a fresh sequence for that client and releases requests still waiting in the previous sequence with `409` and reason `reset`.
-- A kernel disconnect resets sequencing and releases pending requests with the same `409` response. An in-place kernel restart preserves sequencing.
-- If an earlier request fails to arrive before the ordering timeout, the server releases requests waiting behind the gap with `409` and reason `timeout`. The timeout is configurable and defaults to 10 seconds.
-- After an execution request fails, the frontend should begin its next sequence at `0` with a new `client_id` and let the user rerun the affected cells.
+- The server enqueues a request only after the request it names has been enqueued. For example, if request `B` names request `A` and arrives first, it waits until `A` has been enqueued. The server can accept `B` while cells from `A` are still executing.
+- If the named request is rejected, or does not arrive before the ordering timeout, the server rejects the waiting request with `409` and the matching reason. The timeout is configurable and defaults to 10 seconds. A kernel disconnect releases waiting requests in the same way as a rejection.
+- A request without `previous_request_id` is enqueued as soon as it is validated.
+- After a failed request, the client should let the user rerun the affected cells, and can start a new chain of requests.
 
 ### Responses
 
 | Status | Meaning | Response body |
 | --- | --- | --- |
 | `200` | Request accepted and cells enqueued | |
-| `400` | Invalid request, cell, or sequence | |
+| `400` | Invalid request, including a missing or duplicate `request_id`, or an unknown or non-code cell | |
 | `409` | A cell's source hash differs | `{"error":"source_mismatch","cell_id":"…"}` |
-| `409` | The wait for an earlier sequence expired | `{"error":"session_reset","reason":"timeout"}` |
-| `409` | A client sequence reset or kernel disconnect ended the wait | `{"error":"session_reset","reason":"reset"}` |
+| `409` | The request named by `previous_request_id` was rejected, or the kernel disconnected while waiting | `{"error":"previous_request_unavailable","reason":"rejected"}` |
+| `409` | The request named by `previous_request_id` did not arrive before the ordering timeout | `{"error":"previous_request_unavailable","reason":"timeout"}` |
 
 ### Relationship to existing Jupyter protocols
 
@@ -114,7 +112,7 @@ Keeping execution orchestration entirely in the frontend preserves the existing 
 
 [Jupyverse PR #191](https://github.com/jupyter-server/jupyverse/pull/191) first introduced HTTP-triggered cell execution with results propagated through the shared notebook document. [jupyter-server-documents](https://github.com/jupyter-ai-contrib/jupyter-server-documents) and [jupyter-server-nbmodel](https://github.com/datalayer/jupyter-server-nbmodel) built on that approach.
 
-[jupyter-server-documents PR #248](https://github.com/jupyter-ai-contrib/jupyter-server-documents/pull/248) established the starting API and addressed source consistency, ordering, batch execution, and collaboration. [PR #323](https://github.com/jupyter-ai-contrib/jupyter-server-documents/pull/323) updated request ordering to use a per-client sequence counter.
+[jupyter-server-documents PR #248](https://github.com/jupyter-ai-contrib/jupyter-server-documents/pull/248) established the starting API and addressed source consistency, ordering, batch execution, and collaboration. [PR #323](https://github.com/jupyter-ai-contrib/jupyter-server-documents/pull/323) updated request ordering to use a per-client sequence counter. This JEP replaces the counter with an explicit link to the previous request, which avoids a rejected request leaving later requests waiting for a sequence number that never gets used.
 
 ## Unresolved questions
 
