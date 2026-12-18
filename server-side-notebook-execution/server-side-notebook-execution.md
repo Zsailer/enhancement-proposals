@@ -22,9 +22,15 @@ This JEP proposes a common HTTP API for running notebook cells on a Jupyter serv
 
 ## Motivation
 
-Jupyter frontends traditionally initiate cell execution over kernel WebSockets and apply the resulting outputs to the notebook. This puts the frontend in charge of collecting results even when the kernel and notebook are hosted on a server. If a user disconnects while cells are running, their frontend can no longer apply those results. With server-side execution, the server continues writing results to the shared notebook, where the user can see them after reconnecting and collaborators can see them as they arrive. An HTTP API also lets other applications submit cells for execution without running a notebook frontend.
+In Jupyter today, the browser tab that ran a cell is also the one that collects the kernel's output and writes it into the notebook. If that tab closes, the computer goes to sleep, or the network drops, the kernel keeps running but its output has nowhere to go. Long-running work, such as model training or large data queries, is especially exposed, because users are likely to disconnect before it finishes. The request to restore output after a disconnect has been open since 2015 ([notebook#641](https://github.com/jupyter/notebook/issues/641)), and people mostly work around it by writing logs to files or moving the job out of the notebook.
 
-This calls for a JEP because interoperability depends on an agreement between server and frontend projects. A shared specification gives servers a common contract to implement and lets frontends use the same execution workflow across them.
+Shared notebooks have the same problem. Collaborators see results only while the person who ran the cell stays connected. When that person leaves, everyone else is left looking at a cell that never finishes.
+
+It also means that only a browser can run a cell. AI agents and scripts have no standard way to work in an open notebook, so each tool builds its own side channel, and users don't see that work appear in the notebook in front of them.
+
+This JEP moves that job to the server. A client asks the server to run specific cells, and the server writes the outputs into the shared notebook as they arrive. Users can start a run, close their browser, and find the results when they return. Collaborators can watch outputs arrive even if they didn't start the run, and agents can run cells in a notebook that users have open.
+
+Jupyverse, jupyter-server-documents, and jupyter-server-nbmodel have each explored server-side execution, and each has contributed valuable experience to the design. Each arrived at its own API, so a frontend must currently be written against one server at a time. A shared API builds on this work and lets users get the same behavior from any frontend on any server that implements it.
 
 ## Guide-level explanation
 
