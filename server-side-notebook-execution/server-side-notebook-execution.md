@@ -1,5 +1,5 @@
 ---
-title: Standardizing the Server-Side Notebook Execution API
+title: Server-Side Document Execution API
 authors:
   - name: David Brochart
     github: davidbrochart
@@ -14,11 +14,11 @@ pr-number: 158
 date-started: 2026-11-17
 ---
 
-# Standardizing the Server-Side Notebook Execution API
+# Server-Side Document Execution API
 
 ## Summary
 
-This JEP proposes a common HTTP API for running notebook cells on a Jupyter server. A client names a notebook, a kernel, and the cells to run. The server queues the cells, sends them to the kernel, and writes the results into the shared notebook document. Clients see the results through document synchronization, the same way they see any other edit.
+This JEP proposes a common HTTP API, hosted on the Jupyter server, for running the cells of a document such as a notebook. A client names a document, a kernel, and the cells to run. The server queues the cells, sends them to the kernel, and writes the results into the shared notebook document. Clients see the results through document synchronization, the same way they see any other edit.
 
 ## Motivation
 
