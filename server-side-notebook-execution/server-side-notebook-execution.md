@@ -100,6 +100,10 @@ HTTP requests can arrive at the server in a different order than the client sent
 - A request without `previous_request_id` is enqueued as soon as it is validated.
 - After a failed request, the client should let the user rerun the affected cells, and can start a new chain of requests.
 
+### Authorization
+
+The endpoint requires an authenticated user. The server authorizes the `execute` action on the `kernels` resource, the same check used for the kernel WebSocket. Attribution of who ran a cell, and the trust level of outputs written on behalf of agents, are left to the authorization layer and are not specified here.
+
 ### Responses
 
 | Status | Meaning | Response body |
