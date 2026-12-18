@@ -138,7 +138,14 @@ Keeping execution orchestration entirely in the frontend preserves the existing 
 
 - How should the server route kernel stdin requests (`input_request`) to a frontend and relay its `input_reply`? What should happen if no frontend is connected or several collaborators can reply?
 - What state should a queued cell end in when it cannot run, for example because the kernel disconnects or does not become ready, and should the client be told why?
-- How should the server apply updates to existing outputs in the shared notebook, such as `update_display_data` messages targeting a `display_id`?
+- How should a kernel interrupt or restart affect cells that are still queued?
+- How should the server apply updates to existing outputs in the shared notebook, such as `update_display_data` messages targeting a `display_id`? Storing these updates may have security implications (see [GHSA-2v7v-5fcf-3c6m](https://github.com/jupyterlab/jupyterlab/security/advisories/GHSA-2v7v-5fcf-3c6m)).
+- How should the server handle race conditions for widgets? See [ipywidgets#4026](https://github.com/jupyter-widgets/ipywidgets/issues/4026) and [jupyter-server-documents#297](https://github.com/jupyter-ai-contrib/jupyter-server-documents/issues/297#issuecomment-5225935809).
+- How long should the server remember completed `request_id` values, so that `previous_request_id` can be resolved and duplicates detected?
+
+## Reference implementation
+
+The first implementation will live in [jupyter-collaboration](https://github.com/jupyterlab/jupyter-collaboration), where document synchronization is built on CRDTs today. A shared [conformance suite](https://github.com/Zsailer/jupyter-server-side-documents-conformance) checks that implementations follow the API.
 
 ## Future possibilities
 
