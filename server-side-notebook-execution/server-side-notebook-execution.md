@@ -145,7 +145,7 @@ Keeping execution orchestration entirely in the frontend preserves the existing 
 
 ## Reference implementation
 
-The first implementation will live in [jupyter-collaboration](https://github.com/jupyterlab/jupyter-collaboration), where document synchronization is built on CRDTs today. A shared [conformance suite](https://github.com/Zsailer/jupyter-server-side-documents-conformance) checks that implementations follow the API.
+The first implementation will live in [jupyter-collaboration](https://github.com/jupyterlab/jupyter-collaboration), where document synchronization is built on CRDTs today. A shared [conformance suite](https://github.com/Zsailer/jupyter-server-side-documents-conformance) checks that implementations follow the API. Once the API is stable and reliable, it will become a default extension of `jupyter-server`, so that installing `jupyter-server` is enough to get the Server-Side Document Execution API.
 
 ## Future possibilities
 
